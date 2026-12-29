@@ -77,6 +77,41 @@ class TestCLI(unittest.TestCase):
         )
         self.assertEqual(self.rules(), ["PATH", "PATH"])
 
+    def test_pathlib_reads(self):
+        self.add("data/present.txt")
+        self.put(
+            'from pathlib import Path\ntext = Path("notes/input.txt").read_text(encoding="utf-8")',
+            'pathlib.Path("data/input.bin").read_bytes()',
+            'Path("data/present.txt").read_text("utf-8")',
+            'Path("data/present.txt").read_bytes()',
+            'Path("/tmp/missing").read_text()',
+            'Path("../outside").read_bytes()',
+        )
+        findings = self.report()["details"]
+        self.assertEqual(
+            [(f["cell"], f["line"], f["rule"]) for f in findings],
+            [(1, 2, "DATA"), (2, 1, "DATA"), (5, 1, "PATH"), (6, 1, "PATH")],
+        )
+
+    def test_pathlib_reads_use_data_base_without_suggesting_edits(self):
+        self.add("data/input.txt")
+        self.add("notebooks/load.ipynb", json.dumps(notebook('Path("data/input.txt").read_text()')))
+        findings = self.report("--preview")["details"]
+        self.assertEqual([f["rule"] for f in findings], ["DATA"])
+        self.assertIsNone(findings[0]["replacement"])
+        self.assertEqual(self.rules("--data-base", "root", expect=0), [])
+
+    def test_pathlib_ignores_outputs_and_computed_paths(self):
+        self.put(
+            'Path("out.txt").write_text("hello")',
+            'Path("out.bin").write_bytes(b"x")',
+            'Path("data", filename).read_bytes()',
+            "Path(filename).read_text()",
+            'Path("notes.txt").read_text',
+            'stream.read_text("utf-8")',
+        )
+        self.assertEqual(self.rules(expect=0), [])
+
     def test_missing_data_and_present_data(self):
         self.add("data/in.csv")
         self.put(
