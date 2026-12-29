@@ -82,7 +82,7 @@ def literal_argument(call):
     return None
 
 
-def path_finding(call, number, path, project, fixes):
+def path_finding(call, number, path, project, fixes, *, path_read=False):
     name = call_name(call)
     if name not in READERS | CONSTRUCTORS:
         return None
@@ -97,7 +97,7 @@ def path_finding(call, number, path, project, fixes):
     if absolute or raw.startswith(("~/", "~\\")):
         rule = "PATH"
         msg = "This path is tied to one machine. Use a project-relative path."
-    elif name in CONSTRUCTORS:
+    elif name in CONSTRUCTORS and not path_read:
         return None
     else:
         candidate = under(project.root, project.base(path) / raw)
@@ -223,9 +223,21 @@ def scan(notebook, path, project, *, fixes=False, ignore=frozenset()):
             and call_name(inner) in CONSTRUCTORS
             and len(inner.args) == 1
         }
+        # The path is the receiver. The first argument of read_text() is an encoding.
+        path_reads = {
+            receiver
+            for call in ast.walk(tree)
+            if isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Attribute)
+            and call.func.attr in {"read_text", "read_bytes"}
+            and isinstance((receiver := call.func.value), ast.Call)
+            and call_name(receiver) in CONSTRUCTORS
+            and len(receiver.args) == 1
+            and isinstance(receiver.args[0], ast.Constant)
+        }
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and node not in nested:
-                issue = path_finding(node, n, path, project, fixes)
+                issue = path_finding(node, n, path, project, fixes, path_read=node in path_reads)
                 if issue:
                     results.append(issue)
             if isinstance(node, (ast.ImportFrom, ast.Import)):
