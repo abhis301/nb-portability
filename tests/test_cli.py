@@ -86,6 +86,28 @@ class TestCLI(unittest.TestCase):
         )
         self.assertEqual(self.rules(), ["DATA", "DATA"])
 
+    def test_numpy_load_inputs(self):
+        self.add("data/present.npy")
+        self.add("weights.npz")
+        self.put(
+            'import numpy as np\nfeatures = np.load("features.npy")',
+            'numpy.load(file="weights.npz")',
+            'numpy.load(file="missing.npz")',
+            'np.load(r"C:\\data\\features.npy")',
+            "np.load(features_path)",
+            "json.load(stream)",
+            'load("features.npy")',
+            'other.load("features.npy")',
+        )
+        self.assertEqual(self.rules(), ["DATA", "DATA", "PATH"])
+
+    def test_numpy_load_preview_fix(self):
+        self.add("data/table.npy")
+        self.put('np.load("lost/table.npy")')
+        result = self.report("--preview")
+        self.assertEqual(result["findings"], 1)
+        self.assertEqual(result["details"][0]["replacement"], "'data/table.npy'")
+
     def test_input_base(self):
         self.add("data/a.csv")
         self.add("notebooks/load.ipynb", json.dumps(notebook('open("data/a.csv")')))

@@ -57,6 +57,17 @@ def call_name(call):
     return getattr(call.func, "id", None) or getattr(call.func, "attr", None)
 
 
+def numpy_load(call):
+    """Match NumPy's np.load() or numpy.load() without catching other load() calls."""
+    func = call.func
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr == "load"
+        and isinstance(func.value, ast.Name)
+        and func.value.id in {"np", "numpy"}
+    )
+
+
 def path_argument(call):
     if call.args:
         return call.args[0]
@@ -84,7 +95,8 @@ def literal_argument(call):
 
 def path_finding(call, number, path, project, fixes):
     name = call_name(call)
-    if name not in READERS | CONSTRUCTORS:
+    is_reader = name in READERS or numpy_load(call)
+    if not is_reader and name not in CONSTRUCTORS:
         return None
     arg = literal_argument(call)
     if not arg:
@@ -109,7 +121,7 @@ def path_finding(call, number, path, project, fixes):
         msg = "Input not found. Check the working directory or document how to obtain the file."
     edit = None
     # Only suggest a replacement for a read, never for a standalone path or output.
-    if fixes and name in READERS and arg.lineno == arg.end_lineno:
+    if fixes and is_reader and arg.lineno == arg.end_lineno:
         replacement = project.suggestion(windows.name, path)
         if replacement is not None:
             edit = Edit(arg.col_offset, arg.end_col_offset, repr(replacement))
@@ -218,7 +230,7 @@ def scan(notebook, path, project, *, fixes=False, ignore=frozenset()):
             inner
             for call in ast.walk(tree)
             if isinstance(call, ast.Call)
-            and call_name(call) in READERS
+            and (call_name(call) in READERS or numpy_load(call))
             and isinstance((inner := path_argument(call)), ast.Call)
             and call_name(inner) in CONSTRUCTORS
             and len(inner.args) == 1
